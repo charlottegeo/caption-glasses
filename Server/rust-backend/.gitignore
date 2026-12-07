@@ -1,6 +1,6 @@
 /models/*.onnx
 /models/vosk-*/
-/models/sherpa-onnx-moonshine-*/
+/models/sherpa-onnx-*/
 /native/
 debug
 target

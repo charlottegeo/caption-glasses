@@ -1,0 +1,29 @@
+#Audio passthrough notes for `AUDIO_SOURCE=mic` inside Docker:
+#- macOS: start PulseAudio on the host:
+#   brew install pulseaudio
+#   pulseaudio --load="module-native-protocol-tcp auth-anonymous=1" --exit-idle-time=-1
+#then run:
+#   PULSE_SERVER=tcp:host.docker.internal:4713 docker compose up
+#- Windows:
+#   Mount /mnt/wslg:/mnt/wslg and set PULSE_SERVER=unix:/mnt/wslg/PulseServer
+#(Or run `cargo run --release` natively on Windows/macOS for both mic and system audio.)
+#- Linux: uncomment `devices` below for raw ALSA, or pass a PulseAudio socket + PULSE_SERVER.
+
+services:
+  caption-glasses:
+    build: .
+    image: caption-glasses
+    ports:
+      - "${WS_PORT:-8080}:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      AUDIO_SOURCE: ${AUDIO_SOURCE:-mic}
+      PULSE_SERVER: ${PULSE_SERVER:-}
+    volumes:
+      - ./models:/app/models
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # devices:
+    #   - "/dev/snd:/dev/snd"

@@ -1,0 +1,12 @@
+target
+native
+models
+.git
+.gitignore
+**/*.pdb
+**/*.rs.bk
+Dockerfile
+docker-compose*.yml
+.dockerignore
+README*
+*.md

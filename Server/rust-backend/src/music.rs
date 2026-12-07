@@ -1,15 +1,17 @@
+use crate::events::ServerEvent;
+use crate::events::SoundLabel;
 use crate::partial::f32_to_i16;
 use songrec::{Config, SongRec};
 use std::collections::VecDeque;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
 
 const WINDOW_SECONDS: usize = 10;
 const WINDOW_SAMPLES: usize = crate::SAMPLE_RATE as usize * WINDOW_SECONDS;
-const RECOGNITION_COOLDOWN: Duration = Duration::from_secs(10);
+const RECOGNITION_COOLDOWN: Duration = Duration::from_secs(25);
 const SILENCE_RESET_AFTER: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
@@ -20,10 +22,11 @@ pub struct MusicWindower {
     last_song: Arc<Mutex<Option<String>>>,
     last_attempt: Arc<Mutex<Instant>>,
     last_music_seen: Arc<Mutex<Instant>>,
+    event_tx: tokio::sync::broadcast::Sender<ServerEvent>,
 }
 
 impl MusicWindower {
-    pub fn new() -> Self {
+    pub fn new(event_tx: tokio::sync::broadcast::Sender<ServerEvent>) -> Self {
         let config = Config::default().with_quiet_mode(true);
         let epoch = Instant::now() - RECOGNITION_COOLDOWN;
         Self {
@@ -33,6 +36,7 @@ impl MusicWindower {
             last_song: Arc::new(Mutex::new(None)),
             last_attempt: Arc::new(Mutex::new(epoch)),
             last_music_seen: Arc::new(Mutex::new(epoch)),
+            event_tx,
         }
     }
 
@@ -79,6 +83,7 @@ impl MusicWindower {
             f32_to_i16(&samples),
             self.inflight.clone(),
             self.last_song.clone(),
+            self.event_tx.clone(),
         );
     }
 }
@@ -88,6 +93,7 @@ fn spawn_recognition(
     samples: Vec<i16>,
     inflight: Arc<AtomicBool>,
     last_song: Arc<Mutex<Option<String>>>,
+    event_tx: tokio::sync::broadcast::Sender<ServerEvent>,
 ) {
     tokio::spawn(async move {
         let result = tokio::task::spawn_blocking(move || {
@@ -98,15 +104,30 @@ fn spawn_recognition(
 
         if let Ok(Ok(recognition)) = result {
             let label = format!("{} - {}", recognition.song_name, recognition.artist_name);
+            let title = base_song_title(&label);
             let mut last = last_song.lock().unwrap();
-            if last.as_deref() != Some(label.as_str()) {
-                emit_music(&label);
-                *last = Some(label);
+            if last.as_deref() != Some(title.as_str()) {
+                let _ = event_tx.send(ServerEvent::Sound {
+                    text: label,
+                    labels: vec![SoundLabel {
+                        label: title.clone(),
+                        category: "music".into(),
+                        score: 1.0,
+                        transient: false,
+                    }],
+                    speaker: String::new(),
+                });
+                *last = Some(title);
             }
         }
     });
 }
 
-fn emit_music(label: &str) {
-    println!("\n[music] {label}");
+fn base_song_title(label: &str) -> String {
+    let song = label.split(" - ").next().unwrap_or(label);
+    song.split(['(', '['])
+        .next()
+        .unwrap_or(song)
+        .trim()
+        .to_lowercase()
 }
